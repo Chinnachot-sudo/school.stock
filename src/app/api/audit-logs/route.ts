@@ -15,9 +15,12 @@ export async function GET(request: Request) {
     const category = searchParams.get('category');
     const q = searchParams.get('q')?.toLowerCase() || '';
 
-    // 1. Try Supabase
+    // 1. Try Supabase (omit heavy metadata/before/after JSON blobs for fast list loading)
     if (isServiceRoleConfigured && supabase) {
-        let query = supabase.from('audit_logs').select('*').order('created_at', { ascending: false });
+        let query = supabase
+          .from('audit_logs')
+          .select('id, category, action, details, actor_name, target_id, target_name, created_at')
+          .order('created_at', { ascending: false });
         if (category && category !== 'ALL') {
           query = query.eq('category', category);
         }
@@ -32,9 +35,6 @@ export async function GET(request: Request) {
             actorEmail: undefined,
             targetId: row.target_id || undefined,
             targetName: row.target_name || undefined,
-            metadata: typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata,
-            before: row.before ? (typeof row.before === 'string' ? JSON.parse(row.before) : row.before) : undefined,
-            after: row.after ? (typeof row.after === 'string' ? JSON.parse(row.after) : row.after) : undefined,
             createdAt: row.created_at
           }));
 

@@ -5,6 +5,13 @@ import { isSupabaseConfigured, supabaseAdmin as supabase } from '@/lib/supabase'
 import { logAuditEvent } from '@/lib/audit';
 import { requirePermission } from '@/lib/auth-server';
 
+export const dynamic = 'force-dynamic';
+
+function toItemImageProxyUrl(id: string, updatedAt?: string | null): string {
+  const version = updatedAt ? `?v=${encodeURIComponent(updatedAt)}` : '';
+  return `/api/items/${encodeURIComponent(id)}/image${version}`;
+}
+
 export async function GET(request: Request) {
   try {
     const authCheck = await requirePermission(request, 'inventory:item:read');
@@ -13,13 +20,34 @@ export async function GET(request: Request) {
     }
 
     const { searchParams } = new URL(request.url);
+    const summary = searchParams.get('summary') || '';
     const q = searchParams.get('q')?.toLowerCase() || '';
     const categoryId = searchParams.get('categoryId') || '';
     const lowStockOnly = searchParams.get('lowStock') === 'true';
 
+    // Fast path for TopHeader notification bell: only fetch stock numbers, no images or lookups
+    if (summary === 'lowStock') {
+      if (isSupabaseConfigured && supabase) {
+        const { data, error } = await supabase
+          .from('items')
+          .select('current_stock, min_stock');
+        if (error) throw error;
+        const lowStockCount = (data || []).filter(
+          (row: any) => Number(row.current_stock) <= Number(row.min_stock)
+        ).length;
+        return NextResponse.json({ lowStockCount });
+      }
+      const db = readDb();
+      const lowStockCount = db.items.filter(i => i.currentStock <= i.minStock).length;
+      return NextResponse.json({ lowStockCount });
+    }
+
     // 1. If Supabase Cloud DB is configured
     if (isSupabaseConfigured && supabase) {
-      let query = supabase.from('items').select('*').order('name');
+      let query = supabase
+        .from('items')
+        .select('id, code, name, category_id, current_stock, min_stock, unit, location, price, cost, has_image, is_for_sale, note, is_borrowable, updated_at')
+        .order('name');
       if (categoryId) query = query.eq('category_id', categoryId);
 
       const [itemsRes, catRes, deptRes] = await Promise.all([
@@ -43,7 +71,7 @@ export async function GET(request: Request) {
         location: row.location || '',
         price: row.price !== undefined && row.price !== null ? Number(row.price) : 0,
         cost: row.cost !== undefined && row.cost !== null ? Number(row.cost) : 0,
-        imageUrl: row.image_url || '',
+        imageUrl: row.has_image ? toItemImageProxyUrl(row.id, row.updated_at) : '',
         isForSale: Boolean(row.is_for_sale),
         note: row.note || '',
         isBorrowable: row.is_borrowable,
@@ -187,7 +215,7 @@ export async function POST(request: Request) {
         location: data.location,
         price: data.price !== undefined ? Number(data.price) : Number(price) || 0,
         cost: data.cost !== undefined ? Number(data.cost) : Number(cost) || 0,
-        imageUrl: data.image_url || imageUrl || '',
+        imageUrl: data.image_url ? toItemImageProxyUrl(data.id, data.updated_at) : '',
         isForSale: data.is_for_sale !== undefined ? Boolean(data.is_for_sale) : Boolean(isForSale),
         note: data.note,
         isBorrowable: data.is_borrowable,

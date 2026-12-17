@@ -28,15 +28,14 @@ export default function TopHeader({ onToggleSidebar, onOpenMobileDrawer, onOpenS
   const [lowStockCount, setLowStockCount] = useState<number>(0);
   const [showNotifications, setShowNotifications] = useState(false);
 
-  // Fetch low stock count for notification bell
+  // Fetch low stock count for notification bell (lightweight summary endpoint)
   useEffect(() => {
     if (!user) return;
-    fetch('/api/items')
+    fetch('/api/items?summary=lowStock')
       .then(res => res.json())
       .then(data => {
-        if (data.items) {
-          const count = data.items.filter((i: any) => i.currentStock <= i.minStock).length;
-          setLowStockCount(count);
+        if (typeof data.lowStockCount === 'number') {
+          setLowStockCount(data.lowStockCount);
         }
       })
       .catch(() => {});

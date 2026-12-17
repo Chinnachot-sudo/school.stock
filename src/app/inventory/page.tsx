@@ -699,6 +699,8 @@ function InventoryContent() {
                                 <img
                                   src={item.imageUrl}
                                   alt={item.name}
+                                  loading="lazy"
+                                  decoding="async"
                                   className="w-[80px] h-[80px] object-contain rounded-lg"
                                 />
                               </div>

@@ -4,6 +4,17 @@ import { isSupabaseConfigured, supabaseAdmin as supabase } from '@/lib/supabase'
 import { logAuditEvent } from '@/lib/audit';
 import { requirePermission } from '@/lib/auth-server';
 
+export const dynamic = 'force-dynamic';
+
+function toLightweightImageUrl(id: string, rawUrl: string | null | undefined, updatedAt?: string | null): string {
+  if (!rawUrl) return '';
+  if (rawUrl.startsWith('data:image/')) {
+    const version = updatedAt ? `?v=${encodeURIComponent(updatedAt)}` : '';
+    return `/api/items/${encodeURIComponent(id)}/image${version}`;
+  }
+  return rawUrl;
+}
+
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -43,7 +54,7 @@ export async function GET(
           location: data.location,
           price: data.price !== undefined && data.price !== null ? Number(data.price) : 0,
           cost: data.cost !== undefined && data.cost !== null ? Number(data.cost) : 0,
-          imageUrl: data.image_url || data.imageUrl || '',
+          imageUrl: toLightweightImageUrl(data.id, data.image_url || data.imageUrl, data.updated_at),
           isForSale: Boolean(data.is_for_sale),
           note: data.note,
           isBorrowable: data.is_borrowable,
@@ -91,7 +102,11 @@ export async function PUT(
       if (body.price !== undefined) updateData.price = Number(body.price);
       if (body.cost !== undefined) updateData.cost = Number(body.cost);
       if (body.imageUrl !== undefined || body.image_url !== undefined) {
-        updateData.image_url = body.imageUrl || body.image_url || '';
+        const incomingImage = body.imageUrl ?? body.image_url ?? '';
+        // Do not overwrite stored base64 image when client submits back our own proxy URL unchanged
+        if (typeof incomingImage === 'string' && !incomingImage.startsWith('/api/items/')) {
+          updateData.image_url = incomingImage;
+        }
       }
       if (body.isForSale !== undefined) updateData.is_for_sale = Boolean(body.isForSale);
       if (body.note !== undefined) updateData.note = body.note.trim();
@@ -118,7 +133,7 @@ export async function PUT(
         location: data.location,
         price: data.price !== undefined ? Number(data.price) : body.price !== undefined ? Number(body.price) : 0,
         cost: data.cost !== undefined ? Number(data.cost) : body.cost !== undefined ? Number(body.cost) : 0,
-        imageUrl: data.image_url || body.imageUrl || '',
+        imageUrl: toLightweightImageUrl(data.id, data.image_url, data.updated_at),
         isForSale: data.is_for_sale !== undefined ? Boolean(data.is_for_sale) : Boolean(body.isForSale),
         note: data.note,
         isBorrowable: data.is_borrowable,
