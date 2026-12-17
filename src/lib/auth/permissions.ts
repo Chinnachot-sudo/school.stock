@@ -66,6 +66,7 @@ const WAREHOUSE_PERMISSIONS: PermissionKey[] = [
   'report:cost:read',
   'label:print',
   'report:read',
+  'report:export',
   'customer:read'
 ];
 

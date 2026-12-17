@@ -40,6 +40,7 @@ import {
   LayoutGrid
 } from 'lucide-react';
 import Link from 'next/link';
+import * as XLSX from 'xlsx';
 import { useAuth } from '@/lib/auth-context';
 
 function InventoryContent() {
@@ -295,6 +296,70 @@ function InventoryContent() {
     return items.filter(i => i.currentStock <= i.minStock).length;
   }, [items]);
 
+  // Export the currently filtered stock list to Excel
+  const handleExportExcel = () => {
+    if (filtered.length === 0) return;
+
+    const showCost = can('finance:cost:read');
+    const categoryName = (id: string) => categories.find(c => c.id === id)?.name || '-';
+    const stockStatus = (item: Item) =>
+      item.currentStock <= 0 ? 'Out of Stock' : item.currentStock <= item.minStock ? 'Low Stock' : 'In Stock';
+
+    const rows = filtered.map((item, idx) => {
+      const row: Record<string, string | number> = {
+        'No.': idx + 1,
+        SKU: item.code,
+        'Item Description': item.name,
+        Category: categoryName(item.categoryId),
+        Location: item.location || '-',
+        'In Stock': item.currentStock,
+        Unit: item.unit,
+        'Safety Threshold': item.minStock,
+        Status: stockStatus(item),
+        'Price (THB)': item.price ?? 0
+      };
+      if (showCost) row['Cost (THB)'] = item.cost ?? 0;
+      row['Stock Value (THB)'] = (item.price ?? 0) * item.currentStock;
+      row['POS Sale'] = item.isForSale ? 'Yes' : 'No';
+      row['Last Updated'] = item.updatedAt ? new Date(item.updatedAt).toLocaleString('en-GB') : '-';
+      return row;
+    });
+
+    const worksheet = XLSX.utils.json_to_sheet(rows);
+    const headers = Object.keys(rows[0]);
+    worksheet['!cols'] = headers.map(h => ({
+      wch: h === 'Item Description' ? 40 : h === 'Category' || h === 'Last Updated' ? 22 : Math.max(10, h.length + 2)
+    }));
+    worksheet['!autofilter'] = { ref: worksheet['!ref'] as string };
+
+    const totalQty = filtered.reduce((sum, i) => sum + i.currentStock, 0);
+    const totalValue = filtered.reduce((sum, i) => sum + (i.price ?? 0) * i.currentStock, 0);
+    const summary = XLSX.utils.aoa_to_sheet([
+      ['Inventory Stock Balance Report'],
+      ['Generated At', new Date().toLocaleString('en-GB')],
+      ['Search Filter', searchQuery.trim() || 'All'],
+      ['Category Filter', selectedCategory === 'ALL' ? 'All Categories' : categoryName(selectedCategory)],
+      ['Location Filter', selectedLocation === 'ALL' ? 'All Locations' : selectedLocation],
+      ['Low Stock Only', lowStockOnly ? 'Yes' : 'No'],
+      [],
+      ['Total Items', filtered.length],
+      ['In Stock', filtered.filter(i => stockStatus(i) === 'In Stock').length],
+      ['Low Stock', filtered.filter(i => stockStatus(i) === 'Low Stock').length],
+      ['Out of Stock', filtered.filter(i => stockStatus(i) === 'Out of Stock').length],
+      ['Total Quantity On Hand', totalQty],
+      ['Total Stock Value (THB)', totalValue]
+    ]);
+    summary['!cols'] = [{ wch: 26 }, { wch: 30 }];
+
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Stock Balance');
+    XLSX.utils.book_append_sheet(workbook, summary, 'Summary');
+
+    const stamp = new Date().toISOString().slice(0, 10);
+    XLSX.writeFile(workbook, `Inventory_Stock_Balance_${stamp}.xlsx`);
+    showToast(`Exported ${filtered.length} items to Excel`);
+  };
+
   return (
     <div className="space-y-4">
       
@@ -535,6 +600,18 @@ function InventoryContent() {
             <AlertTriangle className="w-3.5 h-3.5 text-[#B54708]" />
             <span>Low Stock ({lowStockCount})</span>
           </button>
+
+          {can('report:export') && (
+            <button
+              onClick={handleExportExcel}
+              disabled={loading || filtered.length === 0}
+              title="Export the items currently shown to Excel"
+              className="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-[#1F4D3A]/30 bg-[#E8F0EB] text-[#1F4D3A] hover:bg-[#d9e8de] transition flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              <span>Export Excel ({filtered.length})</span>
+            </button>
+          )}
 
         </div>
       </div>
